@@ -86,7 +86,9 @@ function Hero({ onInquire }: { onInquire: () => void }) {
   const rootRef = useRef<HTMLElement>(null)
   const shownRef = useRef(0)
   const [active, setActive] = useState(0)
-  const [reduced, setReduced] = useState(false)
+  const [reduced, setReduced] = useState(
+    () => window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+  )
   const slide = heroSlides[active] ?? heroSlides[0]
 
   useEffect(() => {
@@ -100,7 +102,7 @@ function Hero({ onInquire }: { onInquire: () => void }) {
   useLayoutEffect(() => {
     const root = rootRef.current
     if (!root) return
-    const slides = [...root.querySelectorAll<HTMLElement>('[data-hero-slide]')]
+    const clips = [...root.querySelectorAll<HTMLElement>('[data-hero-clip]')]
     const frames = [...root.querySelectorAll<HTMLElement>('[data-hero-frame]')]
     const cue = root.querySelector<HTMLElement>('[data-hero-cue]')
     const header = document.querySelector('.site-header')
@@ -113,7 +115,7 @@ function Hero({ onInquire }: { onInquire: () => void }) {
       header?.classList.toggle('on-hero', rect.bottom > headerH + 1)
 
       if (reduced) {
-        slides.forEach((item) => {
+        clips.forEach((item) => {
           item.style.clipPath = ''
         })
         frames.forEach((item) => {
@@ -126,37 +128,29 @@ function Hero({ onInquire }: { onInquire: () => void }) {
       const scrollable = Math.max(1, root.offsetHeight - window.innerHeight)
       const scrolled = Math.min(Math.max(-rect.top, 0), scrollable)
       const progress = scrolled / scrollable
-      const count = slides.length
+      const count = clips.length
       const segments = Math.max(1, count - 1)
+      let shown = 0
 
-      slides.forEach((item, index) => {
+      clips.forEach((item, index) => {
         const frame = frames[index]
-        const start = index === 0 ? 0 : (index - 1) / segments
-        const end = index === count - 1 ? 1 : (index + 1) / segments
-        const life = end === start ? 1 : Math.min(1, Math.max(0, (progress - start) / (end - start)))
-        if (frame) {
-          const scale = 1.06 - 0.05 * life
-          const shift = -5 * life
-          frame.style.transform = `translate3d(0, ${shift}%, 0) scale(${scale})`
-        }
+        const reveal =
+          index === 0
+            ? Math.min(1, progress * segments)
+            : Math.min(1, Math.max(0, (progress - (index - 1) / segments) * segments))
         if (index === 0) {
           item.style.clipPath = 'inset(0% 0 0 0)'
-          return
+        } else {
+          item.style.clipPath = `inset(${((1 - reveal) * 100).toFixed(3)}% 0 0 0)`
+          if (reveal >= 0.55) shown = index
         }
-        const wipeStart = (index - 1) / segments
-        const wipeEnd = index / segments
-        const span = wipeEnd - wipeStart || 1
-        const reveal = Math.min(1, Math.max(0, (progress - wipeStart) / span))
-        item.style.clipPath = `inset(${((1 - reveal) * 100).toFixed(3)}% 0 0 0)`
+        if (frame) {
+          const shift = 3 - 6 * reveal
+          const scale = 1.06 - 0.05 * reveal
+          frame.style.transform = `translate3d(0, ${shift.toFixed(3)}%, 0) scale(${scale.toFixed(4)})`
+        }
       })
 
-      let shown = 0
-      for (let index = 1; index < count; index += 1) {
-        const wipeStart = (index - 1) / segments
-        const wipeEnd = index / segments
-        const reveal = Math.min(1, Math.max(0, (progress - wipeStart) / (wipeEnd - wipeStart || 1)))
-        if (reveal >= 0.55) shown = index
-      }
       if (shown !== shownRef.current) {
         shownRef.current = shown
         setActive(shown)
@@ -206,14 +200,17 @@ function Hero({ onInquire }: { onInquire: () => void }) {
               data-hero-slide
               key={item.index}
               style={{ zIndex: index + 1 }}
+              aria-hidden={index === active ? undefined : true}
             >
-              <div className="hero-slide-frame" data-hero-frame>
-                <img
-                  src={item.image}
-                  alt={item.alt}
-                  fetchPriority={index === 0 ? 'high' : 'auto'}
-                  decoding="async"
-                />
+              <div className="hero-slide-clip" data-hero-clip>
+                <div className="hero-slide-frame" data-hero-frame>
+                  <img
+                    src={item.image}
+                    alt={index === active ? item.alt : ''}
+                    fetchPriority={index === 0 ? 'high' : 'auto'}
+                    decoding="async"
+                  />
+                </div>
               </div>
             </div>
           ))}
@@ -254,7 +251,7 @@ function Hero({ onInquire }: { onInquire: () => void }) {
                   aria-label={`${item.index} ${item.title}`}
                   onClick={() => goTo(index)}
                 >
-                  <i />
+                  <i aria-hidden="true" />
                   {item.index}
                 </button>
               </li>
@@ -274,75 +271,6 @@ function Hero({ onInquire }: { onInquire: () => void }) {
         </div>
       </div>
     </>
-  )
-}
-
-const processFrames = [
-  {
-    src: asset('images/living.jpg'),
-    alt: 'A finished living room, the kind of room a brief describes',
-  },
-  {
-    src: asset('images/plan.jpg'),
-    alt: 'A residential plan drawn by the studio',
-  },
-  {
-    src: asset('images/site-before.jpg'),
-    alt: 'Reinforcement on site before the finishes',
-  },
-  {
-    src: asset('images/after.jpg'),
-    alt: 'The finished interior at handover',
-  },
-]
-
-function Process() {
-  const [step, setStep] = useState(0)
-  const current = processSteps[step]
-
-  return (
-    <section className="section paper" id="process">
-      <div className="wrap">
-        <div className="section-head">
-          <div>
-            <p className="eyebrow">Process</p>
-            <h2 className="display">From the first drawing to the last joint.</h2>
-          </div>
-        </div>
-        <div className="process-stage">
-          <div className="process-visual" aria-hidden="true">
-            {processFrames.map((frame, index) => (
-              <div
-                className="process-shot"
-                key={frame.src}
-                style={{
-                  zIndex: index + 1,
-                  clipPath: index <= step ? 'inset(0% 0 0 0)' : 'inset(100% 0 0 0)',
-                }}
-              >
-                <img src={frame.src} alt="" />
-              </div>
-            ))}
-            {current ? <p className="process-visual-label">{current.index} · {current.title}</p> : null}
-          </div>
-          <div className="process-list">
-            {processSteps.map((item, index) => (
-              <button
-                className="process-card"
-                key={item.index}
-                type="button"
-                aria-pressed={step === index}
-                onClick={() => setStep(index)}
-              >
-                <p className="eyebrow">{item.index}</p>
-                <span className="process-title">{item.title}</span>
-                <p>{item.copy}</p>
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-    </section>
   )
 }
 
