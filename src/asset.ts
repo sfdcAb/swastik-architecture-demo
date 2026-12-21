@@ -1,0 +1,6 @@
+/** Resolve a public file against the Vite base, including relative subpath deploys. */
+export function asset(path: string): string {
+  const base = import.meta.env.BASE_URL
+  const clean = path.replace(/^\//, '')
+  return `${base}${clean}`
+}
